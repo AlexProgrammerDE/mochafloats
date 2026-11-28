@@ -128,6 +128,9 @@ final class MolangParserImpl implements MolangParser {
                 if (tovalue == null) return null;
                 Expression expr = new IdentifierExpression(tovalue);
                 token = lexer.next();
+                if (token.kind() == TokenKind.DOT && isResourceNamespace(tovalue)) {
+                    return parseResourceAlias(lexer, expr);
+                }
                 while (token.kind() == TokenKind.DOT) {
                     token = lexer.next();
 
@@ -170,6 +173,32 @@ final class MolangParserImpl implements MolangParser {
             throw new ParseException("Found error token: " + token.value(), lexer.cursor());
         }
         throw new ParseException("Expected an expression, but found " + token.kind(), lexer.cursor());
+    }
+
+    //
+    // Render controllers name textures, geometries and materials with flat aliases from
+    // the entity definition, so Bedrock reads "Texture.num.0" as the alias "num.0" and
+    // "Geometry.hologram.digit.1" as "hologram.digit.1", not as nested members
+    //
+    private static boolean isResourceNamespace(final @NotNull String name) {
+        return name.equalsIgnoreCase("texture") || name.equalsIgnoreCase("geometry") || name.equalsIgnoreCase("material");
+    }
+
+    private static @NotNull Expression parseResourceAlias(final @NotNull MolangLexer lexer, final @NotNull Expression namespace) throws IOException {
+        Token token = lexer.next();
+        if (token.kind() != TokenKind.IDENTIFIER) {
+            throw new ParseException("Unexpected token, expected a valid field token", lexer.cursor());
+        }
+        final StringBuilder alias = new StringBuilder();
+        int end;
+        do {
+            // the alias continues while its parts touch, as in "num.0" or "evoker.v1.8"
+            alias.append(token.kind() == TokenKind.DOT ? "." : token.value());
+            end = token.end();
+            token = lexer.next();
+        } while (token.start() == end && (token.kind() == TokenKind.IDENTIFIER
+                || token.kind() == TokenKind.FLOAT || token.kind() == TokenKind.DOT));
+        return new AccessExpression(namespace, alias.toString());
     }
 
     //

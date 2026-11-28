@@ -91,6 +91,30 @@ class GroupingTest {
     }
 
     @Test
+    void resource_aliases_are_flat_names() throws ParseException {
+        // Bedrock render controllers name entity textures, geometries and materials with flat aliases
+        assertCreateTree("Texture.num.0", new AccessExpression(new IdentifierExpression("Texture"), "num.0"));
+        assertCreateTree("Geometry.hologram.digit.1", new AccessExpression(new IdentifierExpression("Geometry"), "hologram.digit.1"));
+        assertCreateTree("material.evoker.v1.8", new AccessExpression(new IdentifierExpression("material"), "evoker.v1.8"));
+        assertCreateTree("Texture.num.00", new AccessExpression(new IdentifierExpression("Texture"), "num.00"));
+        assertCreateTree("Texture.num.1.5", new AccessExpression(new IdentifierExpression("Texture"), "num.1.5"));
+        assertCreateTree("Texture.default", new AccessExpression(new IdentifierExpression("Texture"), "default"));
+        assertCreateTree("q.a ? Texture.num.0 : Texture.num.1", new TernaryConditionalExpression(
+                access("q", "a"),
+                new AccessExpression(new IdentifierExpression("Texture"), "num.0"),
+                new AccessExpression(new IdentifierExpression("Texture"), "num.1")
+        ));
+        // an alias ends where its parts stop touching
+        assertCreateTree("Texture.num + 1", new BinaryExpression(BinaryExpression.Op.ADD,
+                new AccessExpression(new IdentifierExpression("Texture"), "num"), FloatExpression.ONE));
+        assertThrows(ParseException.class, () -> MolangParser.parseAll("Texture.num .0"));
+        // other identifiers keep nested members
+        assertCreateTree("v.a.b", new AccessExpression(access("v", "a"), "b"));
+        assertThrows(ParseException.class, () -> MolangParser.parseAll("v.num.0"));
+        assertThrows(ParseException.class, () -> MolangParser.parseAll("Texture.0"));
+    }
+
+    @Test
     void complete_scripts_still_parse() throws IOException {
         assertEquals(1, MolangParser.parseAll("math.pi;").size());
         assertEquals(2, MolangParser.parseAll("v.a = 1; return v.a;").size());

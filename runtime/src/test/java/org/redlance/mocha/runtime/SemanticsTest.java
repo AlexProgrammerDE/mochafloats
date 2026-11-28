@@ -25,6 +25,7 @@ package org.redlance.mocha.runtime;
 
 import org.junit.jupiter.api.Test;
 import org.redlance.mocha.runtime.value.MutableObjectBinding;
+import org.redlance.mocha.runtime.value.Value;
 
 import java.util.HashSet;
 import java.util.Set;
@@ -70,6 +71,19 @@ class SemanticsTest {
         assertEquals(5F, molang.eval("v.w = 0; 0 ? { v.w = 4; } : { v.w = 5; }; return v.w;"));
         assertEquals(4F, molang.eval("v.q = 0; 1 ? { v.q = 4; }; return v.q;"));
         assertEquals(2F, molang.eval("t.i = 0; t.x = 0; loop(5, { t.i = t.i + 1; (t.i > 2) ? { break; } : { t.x = t.i; }; }); return t.x;"));
+    }
+
+    @Test
+    void resource_aliases_resolve_as_one_name() {
+        final MolangInterpreter<?> molang = MolangInterpreter.standard();
+        final MutableObjectBinding textures = new MutableObjectBinding();
+        textures.set("num.0", Value.of(7));
+        textures.set("num.1", Value.of(8));
+        textures.block();
+        molang.scope().set("texture", textures);
+        assertEquals(7F, molang.eval("Texture.num.0"));
+        assertEquals(8F, molang.eval("0 ? Texture.num.0 : texture.num.1"));
+        assertEquals(9.5F, molang.eval("Texture.num.0 + 2.5"));
     }
 
     @Test
