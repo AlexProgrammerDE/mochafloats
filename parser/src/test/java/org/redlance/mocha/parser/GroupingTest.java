@@ -90,6 +90,35 @@ class GroupingTest {
         assertEquals(MolangParser.parseAll("{ v.a = 1; }"), MolangParser.parseAll("{ ; v.a = 1;; }"));
     }
 
+    private static String nested(final int depth) {
+        final StringBuilder builder = new StringBuilder("v.d = ");
+        for (int i = 0; i < depth; i++) builder.append('(');
+        builder.append('1');
+        for (int i = 0; i < depth; i++) builder.append(')');
+        return builder.append(';').toString();
+    }
+
+    @Test
+    void nesting_is_bounded_like_bedrock() throws IOException {
+        // Bedrock 1.26.66.1 loads "v.d = (((...1...)));" with 253 parentheses and rejects 254:
+        // "Expression could not be parsed due to stack depth overflow (too many sub-expressions)"
+        assertEquals(1, MolangParser.parseAll(nested(253)).size());
+        assertThrows(ParseException.class, () -> MolangParser.parseAll(nested(254)));
+    }
+
+    @Test
+    void untrusted_deep_scripts_fail_to_parse_instead_of_overflowing() {
+        final StringBuilder negations = new StringBuilder();
+        final StringBuilder calls = new StringBuilder();
+        for (int i = 0; i < 100_000; i++) {
+            negations.append('-');
+            calls.append("math.abs(");
+        }
+        for (final String code : new String[]{nested(100_000), negations + "1", calls + "1"}) {
+            assertThrows(ParseException.class, () -> MolangParser.parseAll(code));
+        }
+    }
+
     @Test
     void complete_scripts_still_parse() throws IOException {
         assertEquals(1, MolangParser.parseAll("math.pi;").size());

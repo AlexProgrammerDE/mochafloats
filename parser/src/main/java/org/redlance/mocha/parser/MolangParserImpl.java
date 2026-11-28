@@ -56,7 +56,7 @@ final class MolangParserImpl implements MolangParser {
     // to be parsed, e.g. literals, statements, identifiers,
     // wrapped expressions and execution scopes
     //
-    static @Nullable Expression parseSingle(final @NotNull MolangLexer lexer) throws IOException {
+    static @Nullable Expression parseSingle(final @NotNull MolangLexer lexer, final int depth) throws IOException {
         Token token = lexer.current();
         switch (token.kind()) {
             case FLOAT:
@@ -78,7 +78,7 @@ final class MolangParserImpl implements MolangParser {
             case LPAREN:
                 lexer.next();
                 // wrapped expression: (expression)
-                Expression expression = MolangParserImpl.parseCompoundExpression(lexer, 0);
+                Expression expression = MolangParserImpl.parseCompoundExpression(lexer, 0, depth + 1);
                 token = lexer.current();
                 if (token.kind() != TokenKind.RPAREN) {
                     throw new ParseException("Non closed expression", lexer.cursor());
@@ -98,7 +98,7 @@ final class MolangParserImpl implements MolangParser {
                         lexer.next();
                         break;
                     }
-                    Expression compoundExpression = MolangParserImpl.parseCompoundExpression(lexer, 0);
+                    Expression compoundExpression = MolangParserImpl.parseCompoundExpression(lexer, 0, depth + 1);
                     if (compoundExpression != null) expressions.add(compoundExpression);
                     token = lexer.current();
                     if (token.kind() == TokenKind.RBRACE) {
@@ -144,7 +144,7 @@ final class MolangParserImpl implements MolangParser {
                 return expr;
             case SUB:
                 lexer.next();
-                final Expression operatedExpression = parseUnaryOperand(lexer);
+                final Expression operatedExpression = parseUnaryOperand(lexer, depth + 1);
                 if (operatedExpression instanceof FloatExpression) {
                     // NEGATE(A) is just parsed as (-A)
                     return FloatExpression.of(-((FloatExpression) operatedExpression).value());
@@ -154,12 +154,12 @@ final class MolangParserImpl implements MolangParser {
                 return null;
             case BANG:
                 lexer.next();
-                Expression unaryExpr = parseUnaryOperand(lexer);
+                Expression unaryExpr = parseUnaryOperand(lexer, depth + 1);
                 if (unaryExpr == null) return null;
                 return new UnaryExpression(UnaryExpression.Op.LOGICAL_NEGATION, unaryExpr);
             case RETURN:
                 lexer.next();
-                Expression compoundExpression = MolangParserImpl.parseCompoundExpression(lexer, 0);
+                Expression compoundExpression = MolangParserImpl.parseCompoundExpression(lexer, 0, depth + 1);
                 if (compoundExpression == null) return null;
                 return new UnaryExpression(UnaryExpression.Op.RETURN, compoundExpression);
         }
@@ -173,30 +173,46 @@ final class MolangParserImpl implements MolangParser {
     }
 
     //
+    // Bedrock 1.26.66.1 rejects scripts nested deeper than this with "Expression could not
+    // be parsed due to stack depth overflow (too many sub-expressions)". Bounding it here
+    // also keeps untrusted scripts from overflowing the Java stack.
+    //
+    static final int MAX_DEPTH = 255;
+
+    private static void checkDepth(final @NotNull MolangLexer lexer, final int depth) throws ParseException {
+        if (depth > MAX_DEPTH) {
+            throw new ParseException("Too many nested sub-expressions, the maximum depth is " + MAX_DEPTH, lexer.cursor());
+        }
+    }
+
+    //
     // Parses the operand of an unary operator: a single expression
     // followed by its calls and array accesses, so that "-math.abs(x)"
     // is parsed as "-(math.abs(x))" and not as "(-math.abs)(x)"
     //
-    private static @Nullable Expression parseUnaryOperand(final @NotNull MolangLexer lexer) throws IOException {
-        Expression expr = parseSingle(lexer);
+    private static @Nullable Expression parseUnaryOperand(final @NotNull MolangLexer lexer, final int depth) throws IOException {
+        checkDepth(lexer, depth);
+        Expression expr = parseSingle(lexer, depth);
         while (expr != null) {
             final TokenKind kind = lexer.current().kind();
             if (kind != TokenKind.LPAREN && kind != TokenKind.LBRACKET) {
                 break;
             }
-            expr = parseCompound(lexer, expr, 0);
+            expr = parseCompound(lexer, expr, 0, depth);
         }
         return expr;
     }
 
     static @Nullable Expression parseCompoundExpression(
             final @NotNull MolangLexer lexer,
-            final int lastPrecedence
+            final int lastPrecedence,
+            final int depth
     ) throws IOException {
-        Expression expr = parseSingle(lexer);
+        checkDepth(lexer, depth);
+        Expression expr = parseSingle(lexer, depth);
         if (expr == null) return null;
         while (true) {
-            final Expression compoundExpr = parseCompound(lexer, expr, lastPrecedence);
+            final Expression compoundExpr = parseCompound(lexer, expr, lastPrecedence, depth);
 
             // current token
             final Token current = lexer.current();
@@ -214,7 +230,8 @@ final class MolangParserImpl implements MolangParser {
     static @Nullable Expression parseCompound(
             final @NotNull MolangLexer lexer,
             final @Nullable Expression left,
-            final int lastPrecedence
+            final int lastPrecedence,
+            final int depth
     ) throws IOException {
         Token current = lexer.current();
 
@@ -230,7 +247,7 @@ final class MolangParserImpl implements MolangParser {
                     throw new ParseException("Found EOF before closing RBRACKET", lexer.cursor());
                 }
 
-                final Expression index = parseCompoundExpression(lexer, 0);
+                final Expression index = parseCompoundExpression(lexer, 0, depth + 1);
 
                 current = lexer.current();
                 if (current.kind() == TokenKind.EOF) {
@@ -255,7 +272,7 @@ final class MolangParserImpl implements MolangParser {
                     lexer.next();
                 } else {
                     while (true) {
-                        arguments.add(MolangParserImpl.parseCompoundExpression(lexer, 0));
+                        arguments.add(MolangParserImpl.parseCompoundExpression(lexer, 0, depth + 1));
                         // update current character
                         current = lexer.current();
                         if (current.kind() == TokenKind.EOF) {
@@ -285,7 +302,7 @@ final class MolangParserImpl implements MolangParser {
                 }
 
                 lexer.next();
-                final Expression trueValue = MolangParserImpl.parseCompoundExpression(lexer, 0);
+                final Expression trueValue = MolangParserImpl.parseCompoundExpression(lexer, 0, depth + 1);
 
                 if (lexer.current().kind() == TokenKind.COLON) {
                     // then it's a ternary expression, since there is a ':', indicating the next expression
@@ -293,7 +310,7 @@ final class MolangParserImpl implements MolangParser {
                     if (trueValue == null) return null;
                     // the false branch may hold another conditional, so "a ? 1 : b ? 2 : 3"
                     // is "a ? 1 : (b ? 2 : 3)", like in MolangJS and most other implementations
-                    Expression compoundExpression = MolangParserImpl.parseCompoundExpression(lexer, ternaryPrecedence - 1);
+                    Expression compoundExpression = MolangParserImpl.parseCompoundExpression(lexer, ternaryPrecedence - 1, depth + 1);
                     if (compoundExpression == null || left == null) return null;
                     return new TernaryConditionalExpression(left, trueValue, compoundExpression);
                 } else {
@@ -337,7 +354,7 @@ final class MolangParserImpl implements MolangParser {
         // assignment takes everything on its right, so "v.x = a ? 1 : 2" assigns the
         // conditional and "v.a = v.b = 1" assigns both, the other operators group from the left
         final int rightPrecedence = op == BinaryExpression.Op.ASSIGN ? precedence - 1 : precedence;
-        Expression compoundExpression = MolangParserImpl.parseCompoundExpression(lexer, rightPrecedence);
+        Expression compoundExpression = MolangParserImpl.parseCompoundExpression(lexer, rightPrecedence, depth + 1);
         if (compoundExpression == null || left == null) return null;
         return new BinaryExpression(op, left, compoundExpression);
     }
@@ -384,7 +401,7 @@ final class MolangParserImpl implements MolangParser {
             throw new ParseException("Found an invalid token (error): " + token.value(), cursor());
         }
 
-        final Expression expression = parseCompoundExpression(lexer, 0);
+        final Expression expression = parseCompoundExpression(lexer, 0, 1);
 
         // check current token, should be a semicolon or an eof
         token = lexer.current();
