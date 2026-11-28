@@ -73,6 +73,15 @@ class SemanticsTest {
     }
 
     @Test
+    void parenthesized_statement_lists_run_like_blocks() {
+        // results from a Bedrock Dedicated Server 1.26.66.1 behavior pack
+        final MolangInterpreter<?> molang = MolangInterpreter.standard();
+        assertEquals(34F, molang.eval("v.first = 0; v.first ? (v.a = 1; v.b = 2;) : (v.a = 3; v.b = 4;); return v.a * 10 + v.b;"));
+        assertEquals(56F, molang.eval("v.first = 1; v.first ? (v.first = 0; v.c = 5; v.d = 6;) : (v.c = 7; v.d = 8;); return v.c * 10 + v.d + v.first;"));
+        assertEquals(1F, molang.eval("v.s = 1; v.r = 1 ? (v.s = 0; return 1;) : 0; return v.s == 0;"));
+    }
+
+    @Test
     void only_missing_values_fall_back() {
         final MolangInterpreter<?> molang = MolangInterpreter.standard();
         molang.scope().set("q", new MutableObjectBinding());

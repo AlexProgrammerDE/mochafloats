@@ -91,6 +91,29 @@ class GroupingTest {
     }
 
     @Test
+    void parenthesized_statement_lists_are_execution_scopes() throws ParseException {
+        // Bedrock 1.26.66.1 runs these, The Hive's studio lights and vanilla entities use them
+        assertCreateSameTree("v.t ? (v.a = 1; v.b = 2;) : (v.a = 3;)", "v.t ? { v.a = 1; v.b = 2; } : { v.a = 3; }");
+        assertCreateSameTree("(v.g = 1; v.h = 2;)", "{ v.g = 1; v.h = 2; }");
+        assertCreateSameTree("q.done ? (v.scared = 0; return true;) : 0", "q.done ? { v.scared = 0; return true; } : 0");
+        assertCreateSameTree("(v.a = 1;)", "{ v.a = 1; }");
+        // a single wrapped expression is still just that expression
+        assertCreateSameTree("(v.a = 1)", "v.a = 1");
+    }
+
+    @Test
+    void unclosed_statement_lists_are_errors() {
+        // Bedrock 1.26.66.1: "Could not find Right Parenthesis ')' to close section"
+        for (final String code : new String[]{
+                "v.t ? (v.k = 1; v.l = 2; : (v.k = 3;)",
+                "(v.a = 1; v.b = 2;",
+                "(v.a = 1; v.b = 2 v.c = 3;)"
+        }) {
+            assertThrows(ParseException.class, () -> MolangParser.parseAll(code), code);
+        }
+    }
+
+    @Test
     void complete_scripts_still_parse() throws IOException {
         assertEquals(1, MolangParser.parseAll("math.pi;").size());
         assertEquals(2, MolangParser.parseAll("v.a = 1; return v.a;").size());
