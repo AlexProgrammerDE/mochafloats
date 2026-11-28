@@ -125,6 +125,12 @@ final class MolangLexerImpl implements MolangLexer {
                 } while (Character.isDigit(c = read()));
             }
 
+            if (c == 'f' || c == 'F') {
+                // a C-style float suffix, as in "1.5f" from vanilla animation controllers,
+                // Bedrock reads it as the same number
+                read();
+            }
+
             return new Token(TokenKind.FLOAT, builder.toString(), start, cursor.index());
         } else if (Characters.isValidForWordStart(c)) { // [A-z_]
             // may be an identifier or a keyword
