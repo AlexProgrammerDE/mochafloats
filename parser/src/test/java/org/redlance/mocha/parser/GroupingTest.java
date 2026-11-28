@@ -91,6 +91,19 @@ class GroupingTest {
     }
 
     @Test
+    void decimals_may_omit_the_leading_zero() throws ParseException {
+        // Bedrock 1.26.66.1 evaluates "v.a = .5;" to 0.5 and ".25 + .25" to 0.5
+        assertCreateSameTree("v.a = .5", "v.a = 0.5");
+        assertCreateSameTree(".25 + .25", "0.25 + 0.25");
+        assertCreateSameTree("-.5 * v.x", "-0.5 * v.x");
+        assertCreateSameTree("math.random(-.3, .3)", "math.random(-0.3, 0.3)");
+        assertCreateSameTree(".5e1", "5");
+        for (final String code : new String[]{".", ". 5", ".a", "v.a = .;"}) {
+            assertThrows(ParseException.class, () -> MolangParser.parseAll(code), code);
+        }
+    }
+
+    @Test
     void complete_scripts_still_parse() throws IOException {
         assertEquals(1, MolangParser.parseAll("math.pi;").size());
         assertEquals(2, MolangParser.parseAll("v.a = 1; return v.a;").size());

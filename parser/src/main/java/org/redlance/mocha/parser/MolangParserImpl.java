@@ -64,6 +64,17 @@ final class MolangParserImpl implements MolangParser {
                 String tokenValue = token.value();
                 if (tokenValue == null) return null;
                 return FloatExpression.of(Float.parseFloat(tokenValue));
+            case DOT: {
+                // a decimal without its leading zero, as in ".5"
+                final int dotEnd = token.end();
+                token = lexer.next();
+                final String digits = token.value();
+                if (token.kind() != TokenKind.FLOAT || token.start() != dotEnd || digits == null || digits.indexOf('.') >= 0) {
+                    throw new ParseException("Expected digits after the decimal point", lexer.cursor());
+                }
+                lexer.next();
+                return FloatExpression.of(Float.parseFloat("." + digits));
+            }
             case STRING:
                 lexer.next();
                 String tvalue = token.value();
